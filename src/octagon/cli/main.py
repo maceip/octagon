@@ -97,8 +97,8 @@ def detect_code(
     except Exception as exc:
         console.print(f"[yellow]OCR scan error:[/yellow] {exc}")
         console.print(
-            "[dim]If OCR rejected --json, ensure a recent ocr build is installed; "
-            "fixture normalize tests still validate the adapter.[/dim]"
+            "[dim]OCR needs LLM credentials (`ocr config` / OCR_LLM_* env). "
+            "Fixture normalize tests still validate the adapter offline.[/dim]"
         )
         raise typer.Exit(code=1) from exc
 
