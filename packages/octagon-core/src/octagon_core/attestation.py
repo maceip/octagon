@@ -192,3 +192,118 @@ class AttestationEngine:
         except AttestationError:
             return False
         return True
+
+    def mint_capability_warrant(
+        self,
+        *,
+        job_id: str,
+        allowed_repo_path: str,
+        max_llm_token_budget: int,
+        permitted_scan_rules: list[str],
+        expires_at: str,
+        private_key: bytes,
+    ) -> dict[str, Any]:
+        """Mint an ephemeral MAYO-signed capability warrant for adapter IPC.
+
+        Args:
+            job_id: Control-plane job identifier.
+            allowed_repo_path: Absolute path the worker may read.
+            max_llm_token_budget: Hard token budget (0 disables LLM calls).
+            permitted_scan_rules: Allow-listed rule identifiers.
+            expires_at: ISO-8601 UTC expiry timestamp.
+            private_key: Compact MAYO secret key bytes.
+
+        Returns:
+            Signed warrant dict including ``signature_b64`` and message payload.
+        """
+        body = {
+            "schema": "octagon.capability.warrant.v1",
+            "job_id": job_id,
+            "allowed_repo_path": str(Path(allowed_repo_path).resolve()),
+            "max_llm_token_budget": int(max_llm_token_budget),
+            "permitted_scan_rules": list(permitted_scan_rules),
+            "expires_at": expires_at,
+            "alg": "MAYO_1",
+        }
+        message = json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        out = self._run_json(
+            [
+                "sign",
+                "-private-key-b64",
+                base64.b64encode(private_key).decode("ascii"),
+                "-message-b64",
+                base64.b64encode(message).decode("ascii"),
+            ]
+        )
+        return {
+            **body,
+            "signature_b64": out["signature_b64"],
+            "message_b64": base64.b64encode(message).decode("ascii"),
+        }
+
+    def validate_capability_warrant(
+        self,
+        warrant: dict[str, Any],
+        public_key: bytes,
+        *,
+        required_path: str | None = None,
+    ) -> bool:
+        """Validate a capability warrant signature, expiry, and optional path bound.
+
+        Args:
+            warrant: Output of :meth:`mint_capability_warrant`.
+            public_key: Compact MAYO public key bytes.
+            required_path: When set, must resolve under ``allowed_repo_path``.
+
+        Returns:
+            ``True`` when the warrant is authentic, unexpired, and path-bound.
+        """
+        from datetime import datetime, timezone
+
+        expires_raw = str(warrant.get("expires_at", ""))
+        try:
+            expires = datetime.fromisoformat(expires_raw.replace("Z", "+00:00"))
+        except ValueError:
+            return False
+        if expires.tzinfo is None:
+            expires = expires.replace(tzinfo=timezone.utc)
+        if datetime.now(timezone.utc) >= expires:
+            return False
+
+        if required_path is not None:
+            allowed = Path(str(warrant.get("allowed_repo_path", ""))).resolve()
+            target = Path(required_path).resolve()
+            try:
+                target.relative_to(allowed)
+            except ValueError:
+                return False
+
+        if "message_b64" in warrant:
+            message = base64.b64decode(str(warrant["message_b64"]))
+        else:
+            body = {
+                "schema": "octagon.capability.warrant.v1",
+                "job_id": warrant.get("job_id"),
+                "allowed_repo_path": warrant.get("allowed_repo_path"),
+                "max_llm_token_budget": warrant.get("max_llm_token_budget"),
+                "permitted_scan_rules": warrant.get("permitted_scan_rules"),
+                "expires_at": warrant.get("expires_at"),
+                "alg": "MAYO_1",
+            }
+            message = json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+        try:
+            self._run_json(
+                [
+                    "verify",
+                    "-public-key-b64",
+                    base64.b64encode(public_key).decode("ascii"),
+                    "-signature-b64",
+                    str(warrant["signature_b64"]),
+                    "-message-b64",
+                    base64.b64encode(message).decode("ascii"),
+                ]
+            )
+        except AttestationError:
+            return False
+        return True

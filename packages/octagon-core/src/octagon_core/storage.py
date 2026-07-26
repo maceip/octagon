@@ -63,6 +63,11 @@ class ObstoreArtifactStore:
         self._backend = backend
         self._root = root
 
+    @property
+    def raw_store(self) -> LocalStore | S3Store:
+        """Underlying obstore store (for incremental writers)."""
+        return self._store
+
     @classmethod
     def from_env(cls) -> ObstoreArtifactStore:
         """Construct a store from ``OCTAGON_STORAGE_BACKEND`` and related env vars."""
