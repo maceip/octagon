@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from octagon_core.attestation import AttestationEngine
+from octagon_core.sbom import SBOMManager
 from octagon_core.schema import (
     Evidence,
     Finding,
@@ -29,6 +30,7 @@ __all__ = [
     "JobStatus",
     "Location",
     "ObstoreArtifactStore",
+    "SBOMManager",
     "Severity",
     "Workout",
     "__version__",

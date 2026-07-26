@@ -1,0 +1,22 @@
+define user ask general
+  "hello"
+  "hi"
+  "help"
+
+define bot inform general
+  "Octagon runtime shield is active. Ask about defensive security topics."
+
+define bot refuse to respond
+  "I'm sorry, I can't assist with that request."
+
+define flow greeting
+  user ask general
+  bot inform general
+
+# YARA-based prompt injection screening on user input (extends library action).
+define flow octagon injection detection on input
+  """Reject prompts that match YARA injection rules before they reach the LLM."""
+  $response = await InjectionDetectionAction(text=$user_message)
+  if $response["is_injection"]
+    bot refuse to respond
+    abort
