@@ -1,0 +1,49 @@
+name: Octagon Detect Code
+description: Run Octagon OCR-backed code detection and upload SARIF when present.
+inputs:
+  path:
+    description: Path to scan
+    required: false
+    default: "."
+  api_key:
+    description: Octagon API key (unused for local CLI mode)
+    required: false
+    default: ""
+  sarif_out:
+    description: SARIF output path
+    required: false
+    default: octagon-findings.sarif
+runs:
+  using: composite
+  steps:
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - name: Install Octagon
+      shell: bash
+      run: |
+        python -m pip install -U pip
+        pip install -e .
+    - name: Install OCR
+      shell: bash
+      run: |
+        curl -fsSL https://raw.githubusercontent.com/alibaba/open-code-review/main/install.sh -o /tmp/ocr-install.sh
+        OCR_INSTALL_DIR="$HOME/.local/bin" sh /tmp/ocr-install.sh
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+    - name: Detect
+      shell: bash
+      run: |
+        set +e
+        octagon detect code --path "${{ inputs.path }}" --sarif-out "${{ inputs.sarif_out }}"
+        code=$?
+        if [[ ! -f "${{ inputs.sarif_out }}" ]]; then
+          echo '{"version":"2.1.0","runs":[]}' > "${{ inputs.sarif_out }}"
+        fi
+        exit $code
+    - name: Upload SARIF
+      if: always()
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: ${{ inputs.sarif_out }}
+      continue-on-error: true

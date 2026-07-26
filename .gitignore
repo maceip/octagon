@@ -42,3 +42,4 @@ third_party/cache/
 *.pem
 .env.*
 !.env.example
+tests/fixtures/**/.git/

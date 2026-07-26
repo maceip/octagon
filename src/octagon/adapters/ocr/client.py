@@ -48,6 +48,31 @@ class OcrAdapter:
         except (OSError, subprocess.SubprocessError):
             return "unknown"
 
+    @staticmethod
+    def ensure_git_repo(repo: Path) -> None:
+        """OCR requires a git repository; initialize a local one if missing."""
+        if (repo / ".git").exists():
+            return
+        subprocess.run(["git", "init"], cwd=str(repo), check=True, capture_output=True, text=True)
+        subprocess.run(["git", "add", "-A"], cwd=str(repo), check=True, capture_output=True, text=True)
+        subprocess.run(
+            [
+                "git",
+                "-c",
+                "user.email=octagon@local",
+                "-c",
+                "user.name=octagon",
+                "commit",
+                "-m",
+                "octagon: bootstrap workspace for ocr",
+                "--allow-empty",
+            ],
+            cwd=str(repo),
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+
     def scan(
         self,
         path: str | Path,
@@ -66,7 +91,26 @@ class OcrAdapter:
             )
 
         target = Path(path).expanduser().resolve()
-        cmd = [binary, "scan", "--path", str(target), "--json"]
+        # OCR expects repo-relative --path values when --repo is set.
+        if target.is_file():
+            repo = target.parent
+            rel = target.name
+        else:
+            repo = target
+            rel = "."
+        self.ensure_git_repo(repo)
+        cmd = [
+            binary,
+            "scan",
+            "--repo",
+            str(repo),
+            "--path",
+            rel,
+            "--format",
+            "json",
+            "--audience",
+            "agent",
+        ]
         if extra_args:
             cmd.extend(extra_args)
 
@@ -76,7 +120,7 @@ class OcrAdapter:
             text=True,
             timeout=timeout,
             check=False,
-            cwd=str(target if target.is_dir() else target.parent),
+            cwd=str(repo),
         )
         payload = self._parse_json_output(proc.stdout, proc.stderr)
         comments = extract_comments_payload(payload)
@@ -102,7 +146,7 @@ class OcrAdapter:
             raise OcrNotFoundError("Open Code Review binary not found.")
 
         repo = Path(repo_dir).expanduser().resolve()
-        cmd = [binary, "review", "--json"]
+        cmd = [binary, "review", "--format", "json", "--audience", "agent"]
         if from_ref:
             cmd.extend(["--from", from_ref])
         if to_ref:
