@@ -6,12 +6,21 @@ license = "Apache-2.0"
 requires-python = ">=3.10,<3.14"
 dependencies = [
   "octagon-core",
+  "octagon-adapters",
+  "octagon-gym",
   "typer>=0.12.0",
   "rich>=13.7.0",
 ]
 
 [project.scripts]
 octagon = "octagon_cli.main:app"
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0",
+  "ruff>=0.6.0",
+  "mypy>=1.11.0",
+]
 
 [build-system]
 requires = ["hatchling>=1.25"]
@@ -25,3 +34,22 @@ packages = ["src/octagon_cli"]
 
 [tool.uv.sources]
 octagon-core = { workspace = true }
+octagon-adapters = { workspace = true }
+octagon-gym = { workspace = true }
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+src = ["src"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501", "B008"]
+
+[tool.mypy]
+python_version = "3.10"
+packages = ["octagon_cli"]
+mypy_path = "src"
+ignore_missing_imports = true
+strict_optional = true
+disallow_untyped_defs = true

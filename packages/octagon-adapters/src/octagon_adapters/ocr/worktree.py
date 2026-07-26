@@ -56,30 +56,45 @@ class GitWorktreeManager:
             raise GitWorktreeError(err or f"git {' '.join(args)} failed")
         return stdout.decode("utf-8", errors="replace")
 
-    async def ensure_mirror(self, repo_url: str) -> Path:
-        """Ensure a bare mirror exists (fetch updates if already present).
+    async def ensure_mirror(self, repo_url: str, *, commit: str | None = None) -> Path:
+        """Ensure a bare mirror exists and optionally contains ``commit``.
 
-        Uses ``git clone --mirror`` only for the shared cache bootstrap, never
-        as a per-job working tree. Subsequent jobs use ``git worktree add``.
+        For remote URLs, bootstraps a bare repo and fetches only the requested
+        commit (depth=1) when provided. Per-job isolation always uses
+        ``git worktree add`` — never a full working-tree clone.
 
         Args:
             repo_url: Remote repository URL or local path.
+            commit: Optional commit to ensure is present in the mirror.
 
         Returns:
             Path to the bare mirror repository.
         """
         mirror = self.mirror_path(repo_url)
-        if mirror.exists():
-            await self._run_git("fetch", "--all", "--prune", cwd=mirror)
-            return mirror
-
-        mirror.parent.mkdir(parents=True, exist_ok=True)
-        # Bootstrap shared read-only cache once; job isolation uses worktrees.
-        src = repo_url
         local = Path(repo_url)
         if local.exists():
             src = str(local.resolve())
-        await self._run_git("clone", "--mirror", src, str(mirror))
+            if mirror.exists():
+                await self._run_git("fetch", "--all", "--prune", cwd=mirror)
+            else:
+                mirror.parent.mkdir(parents=True, exist_ok=True)
+                await self._run_git("clone", "--mirror", src, str(mirror))
+            return mirror
+
+        mirror.parent.mkdir(parents=True, exist_ok=True)
+        if not mirror.exists():
+            await self._run_git("init", "--bare", str(mirror))
+            await self._run_git("remote", "add", "origin", repo_url, cwd=mirror)
+        if commit:
+            # Fetch only the needed commit object for the worktree.
+            try:
+                await self._run_git("fetch", "--depth", "1", "origin", commit, cwd=mirror)
+            except GitWorktreeError:
+                # Some hosts reject raw SHA fetches; fall back to a shallow tip fetch.
+                await self._run_git("fetch", "--depth", "1", "origin", "HEAD", cwd=mirror)
+                await self._run_git("fetch", "origin", commit, cwd=mirror)
+        else:
+            await self._run_git("fetch", "--all", "--prune", cwd=mirror)
         return mirror
 
     async def add_worktree(
@@ -101,7 +116,7 @@ class GitWorktreeManager:
         Returns:
             Absolute path to the worktree directory.
         """
-        mirror = await self.ensure_mirror(repo_url)
+        mirror = await self.ensure_mirror(repo_url, commit=commit)
         if scratch_root is None:
             for candidate in (Path("/dev/shm"), Path(tempfile.gettempdir())):
                 if candidate.exists() and os.access(candidate, os.W_OK):

@@ -1506,17 +1506,32 @@ name = "octagon-cli"
 version = "0.1.0"
 source = { editable = "packages/octagon-cli" }
 dependencies = [
+    { name = "octagon-adapters" },
     { name = "octagon-core" },
+    { name = "octagon-gym" },
     { name = "rich" },
     { name = "typer" },
 ]
 
+[package.optional-dependencies]
+dev = [
+    { name = "mypy" },
+    { name = "pytest" },
+    { name = "ruff" },
+]
+
 [package.metadata]
 requires-dist = [
+    { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.11.0" },
+    { name = "octagon-adapters", editable = "packages/octagon-adapters" },
     { name = "octagon-core", editable = "packages/octagon-core" },
+    { name = "octagon-gym", editable = "packages/octagon-gym" },
+    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
     { name = "rich", specifier = ">=13.7.0" },
+    { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.6.0" },
     { name = "typer", specifier = ">=0.12.0" },
 ]
+provides-extras = ["dev"]
 
 [[package]]
 name = "octagon-core"
@@ -1565,11 +1580,24 @@ dependencies = [
     { name = "octagon-core" },
 ]
 
+[package.optional-dependencies]
+dev = [
+    { name = "mypy" },
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+    { name = "ruff" },
+]
+
 [package.metadata]
 requires-dist = [
+    { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.11.0" },
     { name = "octagon-adapters", editable = "packages/octagon-adapters" },
     { name = "octagon-core", editable = "packages/octagon-core" },
+    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
+    { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.23" },
+    { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.6.0" },
 ]
+provides-extras = ["dev"]
 
 [[package]]
 name = "octagon-mcp"
