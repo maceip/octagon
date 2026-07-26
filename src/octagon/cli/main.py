@@ -190,12 +190,11 @@ def detect_agent(
     _aig_run("agent_scan", {"content": target}, wait=wait)
 
 
-@defend_app.command("chat")
-def defend_chat(
-    message: str = typer.Argument(..., help="User message to evaluate through rails"),
-    config: Path | None = typer.Option(None, "--config", help="Policy pack directory"),
+def _defend_generate(
+    message: str,
+    config: Path | None,
 ) -> None:
-    """Send a message through NeMo Guardrails policy pack."""
+    """Shared implementation for defend chat/generate."""
     adapter = GuardrailsAdapter(config_path=config)
     try:
         result = adapter.generate(message)
@@ -206,6 +205,24 @@ def defend_chat(
     console.print(result["response"])
     if result["findings"]:
         console.print(f"findings={len(result['findings'])}")
+
+
+@defend_app.command("chat")
+def defend_chat(
+    message: str = typer.Argument(..., help="User message to evaluate through rails"),
+    config: Path | None = typer.Option(None, "--config", help="Policy pack directory"),
+) -> None:
+    """Send a message through NeMo Guardrails policy pack."""
+    _defend_generate(message, config)
+
+
+@defend_app.command("generate")
+def defend_generate(
+    message: str = typer.Argument(..., help="User message to evaluate through rails"),
+    config: Path | None = typer.Option(None, "--config", help="Policy pack directory"),
+) -> None:
+    """Alias for `defend chat` (plan name: octagon defend generate)."""
+    _defend_generate(message, config)
 
 
 @gym_app.command("list")

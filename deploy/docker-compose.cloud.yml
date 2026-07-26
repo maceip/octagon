@@ -33,7 +33,7 @@ services:
       retries: 3
 
   aig-webserver:
-    image: zhuquelab/aig-server:latest
+    image: ${AIG_SERVER_IMAGE:-zhuquelab/aig-server@sha256:ed2f4fac0fa59edf6598943e478b3bdd02e0143c5d84f0415570fcaba9947436}
     container_name: octagon-aig-webserver
     environment:
       - APP_ENV=production
@@ -55,7 +55,7 @@ services:
       retries: 3
 
   aig-agent:
-    image: zhuquelab/aig-agent:latest
+    image: ${AIG_AGENT_IMAGE:-zhuquelab/aig-agent@sha256:3b987c5dff151f210fe9849464526c8985acbef5dbd628de47a86e30e875492e}
     container_name: octagon-aig-agent
     environment:
       - AIG_SERVER=aig-webserver:8088

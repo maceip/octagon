@@ -24,11 +24,11 @@ else
 fi
 
 echo "==> Ensuring OCR binary"
+OCR_INSTALL_DIR="${OCR_INSTALL_DIR:-$HOME/.local/bin}"
 if ! command -v ocr >/dev/null 2>&1; then
   echo "OCR not found; installing via upstream install.sh"
   curl -fsSL https://raw.githubusercontent.com/alibaba/open-code-review/main/install.sh -o /tmp/ocr-install.sh
   # Prefer user-local bin to avoid needing root when possible.
-  OCR_INSTALL_DIR="${OCR_INSTALL_DIR:-$HOME/.local/bin}"
   mkdir -p "$OCR_INSTALL_DIR"
   OCR_INSTALL_DIR="$OCR_INSTALL_DIR" sh /tmp/ocr-install.sh || {
     echo "WARN: OCR install failed. Set OCR_BIN later or install manually." >&2
@@ -36,6 +36,24 @@ if ! command -v ocr >/dev/null 2>&1; then
   export PATH="$OCR_INSTALL_DIR:$PATH"
 else
   echo "OCR already present: $(command -v ocr)"
+fi
+
+# Best-effort Sigstore attestation verify (plan supply-chain control).
+if command -v ocr >/dev/null 2>&1 && command -v gh >/dev/null 2>&1; then
+  OCR_BIN_PATH="$(command -v ocr)"
+  if gh attestation verify "$OCR_BIN_PATH" --repo alibaba/open-code-review >/tmp/ocr-attestation.log 2>&1; then
+    echo "OCR attestation verified via gh attestation verify"
+  else
+    echo "WARN: OCR attestation verify skipped/failed (see /tmp/ocr-attestation.log). Continuing." >&2
+  fi
+fi
+
+if [[ -f "$ROOT/third_party/pins.env" ]]; then
+  # shellcheck disable=SC1091
+  set -a
+  # Export pins for compose consumers.
+  source "$ROOT/third_party/pins.env"
+  set +a
 fi
 
 echo "==> Fetching VulnGym dataset (CC-BY-4.0)"

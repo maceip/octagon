@@ -21,3 +21,13 @@ def test_aig_overlay_binds_localhost_only():
     ports = (doc.get("services") or {}).get("aig-webserver", {}).get("ports") or []
     assert ports, "laptop AIG overlay should expose localhost-only debug port"
     assert any(str(p).startswith("127.0.0.1:8088") for p in ports)
+
+
+def test_aig_images_pinned_by_digest():
+    for path in (
+        Path("deploy/docker-compose.cloud.yml"),
+        Path("deploy/docker-compose.aig.yml"),
+        Path("third_party/pins.env"),
+    ):
+        text = path.read_text(encoding="utf-8")
+        assert "sha256:" in text, f"{path} missing digest pin"
