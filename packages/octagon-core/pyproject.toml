@@ -12,6 +12,14 @@ dependencies = [
   "httpx>=0.27.0",
   "obstore>=0.4.0",
   "cyclonedx-python-lib>=7.0.0",
+  "uuid6>=2024.7.10",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0",
+  "ruff>=0.6.0",
+  "mypy>=1.11.0",
 ]
 
 [build-system]
@@ -23,3 +31,25 @@ packages = ["src/octagon_core"]
 
 [tool.hatch.build.targets.wheel.sources]
 "src" = ""
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.10"
+packages = ["octagon_core"]
+mypy_path = "src"
+ignore_missing_imports = true
+strict_optional = true
+warn_return_any = false
+disallow_untyped_defs = true
