@@ -1,0 +1,21 @@
+[
+  {
+    "path": "app.py",
+    "start_line": 14,
+    "end_line": 14,
+    "content": "SQL injection via string-interpolated query",
+    "severity": "high",
+    "category": "security/sql-injection",
+    "existing_code": "cur.execute(f\"SELECT * FROM users WHERE name = '{q}'\")",
+    "suggestion_content": "Use parameterized queries."
+  },
+  {
+    "path": "app.py",
+    "start_line": 21,
+    "end_line": 21,
+    "content": "Reflected XSS: unsanitized name rendered into HTML",
+    "severity": "medium",
+    "category": "security/xss",
+    "existing_code": "return f\"<html><body>Hello {name}</body></html>\""
+  }
+]

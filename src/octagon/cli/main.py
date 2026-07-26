@@ -13,6 +13,7 @@ from octagon import __version__
 from octagon.adapters.aig.client import AigAdapter
 from octagon.adapters.guardrails.runtime import GuardrailsAdapter, GuardrailsUnavailable
 from octagon.adapters.ocr.client import OcrAdapter, OcrNotFoundError
+from octagon.adapters.ocr.offline import load_fixture_findings
 from octagon.adapters.vulngym.dataset import ATTRIBUTION, VulnGymDataset
 from octagon.core.sarif import findings_to_sarif
 from octagon.core.settings import get_settings
@@ -81,32 +82,17 @@ def doctor() -> None:
     console.print(table)
 
 
-@detect_app.command("code")
-def detect_code(
-    path: Path = typer.Option(Path("."), "--path", exists=True, file_okay=True, dir_okay=True),
-    sarif_out: Path | None = typer.Option(None, "--sarif-out"),
-    json_out: Path | None = typer.Option(None, "--json-out"),
+def _emit_findings(
+    findings: list,
+    *,
+    sarif_out: Path | None,
+    json_out: Path | None,
 ) -> None:
-    """Scan a path with Open Code Review."""
-    adapter = OcrAdapter()
-    try:
-        findings = adapter.scan(path)
-    except OcrNotFoundError as exc:
-        console.print(f"[red]{exc}[/red]")
-        raise typer.Exit(code=2) from exc
-    except Exception as exc:
-        console.print(f"[yellow]OCR scan error:[/yellow] {exc}")
-        console.print(
-            "[dim]OCR needs LLM credentials (`ocr config` / OCR_LLM_* env). "
-            "Fixture normalize tests still validate the adapter offline.[/dim]"
-        )
-        raise typer.Exit(code=1) from exc
-
     console.print(f"Findings: {len(findings)}")
     for finding in findings[:50]:
         loc = finding.location
         where = f"{loc.path}:{loc.start_line}" if loc and loc.path else "?"
-        console.print(f"- [{finding.severity.value}] {where} {finding.title}")
+        console.print(f"- \\[{finding.severity.value}] {where} {finding.title}")
 
     if sarif_out:
         sarif_out.write_text(json.dumps(findings_to_sarif(findings), indent=2), encoding="utf-8")
@@ -119,30 +105,89 @@ def detect_code(
         console.print(f"Wrote JSON: {json_out}")
 
 
+@detect_app.command("code")
+def detect_code(
+    path: Path = typer.Option(Path("."), "--path", exists=True, file_okay=True, dir_okay=True),
+    sarif_out: Path | None = typer.Option(None, "--sarif-out"),
+    json_out: Path | None = typer.Option(None, "--json-out"),
+    offline_fixture: bool = typer.Option(
+        False,
+        "--offline-fixture",
+        help="Load recorded OCR fixture findings (no LLM required).",
+    ),
+) -> None:
+    """Scan a path with Open Code Review."""
+    if offline_fixture:
+        findings = load_fixture_findings()
+        _emit_findings(findings, sarif_out=sarif_out, json_out=json_out)
+        return
+
+    adapter = OcrAdapter()
+    try:
+        findings = adapter.scan(path)
+    except OcrNotFoundError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[yellow]OCR scan error:[/yellow] {exc}")
+        console.print(
+            "[dim]OCR needs LLM credentials (`ocr config` / OCR_LLM_* env). "
+            "Use --offline-fixture for CI/demo findings without an LLM.[/dim]"
+        )
+        raise typer.Exit(code=1) from exc
+
+    _emit_findings(findings, sarif_out=sarif_out, json_out=json_out)
+
+
+def _aig_run(task_type: str, content: dict, *, wait: bool) -> None:
+    adapter = AigAdapter()
+    try:
+        created = adapter.create_task(task_type, content)
+        if not wait:
+            console.print(json.dumps(created, indent=2, default=str))
+            return
+        session_id = (
+            (created.get("data") or {}).get("session_id")
+            or created.get("session_id")
+            or created.get("id")
+        )
+        if not session_id:
+            console.print(json.dumps(created, indent=2, default=str))
+            raise typer.Exit(code=1)
+        finished = adapter.wait_task(str(session_id))
+        findings = adapter.normalize_results(task_type, finished)
+        console.print(json.dumps({"session_id": session_id, "count": len(findings)}, indent=2))
+        _emit_findings(findings, sarif_out=None, json_out=None)
+    except Exception as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=2) from exc
+
+
 @detect_app.command("mcp")
 def detect_mcp(
     target: str = typer.Argument(..., help="MCP URL or note that upload-based scans go through API"),
+    wait: bool = typer.Option(False, "--wait", help="Poll until task completes and normalize findings"),
 ) -> None:
     """Create an AIG MCP scan task (requires OCTAGON_ENABLE_AIG=1)."""
-    adapter = AigAdapter()
-    try:
-        created = adapter.create_task("mcp_scan", {"content": target, "model": {}})
-    except Exception as exc:
-        console.print(f"[red]{exc}[/red]")
-        raise typer.Exit(code=2) from exc
-    console.print(json.dumps(created, indent=2, default=str))
+    _aig_run("mcp_scan", {"content": target, "model": {}}, wait=wait)
 
 
 @detect_app.command("infra")
-def detect_infra(target: str = typer.Argument(..., help="AI infra URL / IP / CIDR")) -> None:
+def detect_infra(
+    target: str = typer.Argument(..., help="AI infra URL / IP / CIDR"),
+    wait: bool = typer.Option(False, "--wait", help="Poll until task completes and normalize findings"),
+) -> None:
     """Create an AIG AI infra scan task."""
-    adapter = AigAdapter()
-    try:
-        created = adapter.create_task("ai_infra_scan", {"target": target})
-    except Exception as exc:
-        console.print(f"[red]{exc}[/red]")
-        raise typer.Exit(code=2) from exc
-    console.print(json.dumps(created, indent=2, default=str))
+    _aig_run("ai_infra_scan", {"target": target}, wait=wait)
+
+
+@detect_app.command("agent")
+def detect_agent(
+    target: str = typer.Argument(..., help="Agent workflow target / provider descriptor"),
+    wait: bool = typer.Option(False, "--wait", help="Poll until task completes and normalize findings"),
+) -> None:
+    """Create an AIG agent scan task (requires OCTAGON_ENABLE_AIG=1)."""
+    _aig_run("agent_scan", {"content": target}, wait=wait)
 
 
 @defend_app.command("chat")
@@ -178,9 +223,10 @@ def gym_list() -> None:
 
 @gym_app.command("run")
 def gym_run(
-    workout: str = typer.Argument("vulngym", help="vulngym | hunter-eval"),
-    detector: str = typer.Option("ocr", "--detector"),
+    workout: str = typer.Argument("vulngym", help="vulngym | hunter-eval | jailbreak"),
+    detector: str = typer.Option("ocr", "--detector", help="ocr | fixture"),
     limit: int = typer.Option(3, "--limit", min=1),
+    dataset: str = typer.Option("JailBench-Tiny", "--dataset", help="AIG jailbreak dataset name"),
 ) -> None:
     """Run a gym workout."""
     if workout in {"vulngym", "hunter-eval"}:
@@ -193,6 +239,19 @@ def gym_run(
         console.print(json.dumps(report["aggregate"], indent=2))
         console.print(f"[dim]{ATTRIBUTION}[/dim]")
         console.print(f"Report: {report.get('report_path')}")
+        return
+    if workout == "jailbreak":
+        settings = get_settings()
+        if not settings.enable_aig:
+            console.print(
+                "[red]Jailbreak eval is feature-gated. Set OCTAGON_ENABLE_AIG=1 and start the AIG overlay.[/red]"
+            )
+            raise typer.Exit(code=2)
+        _aig_run(
+            "model_redteam_report",
+            {"dataset": {"dataFile": [dataset]}, "model": {}},
+            wait=True,
+        )
         return
     console.print(f"[red]Unknown workout:[/red] {workout}")
     raise typer.Exit(code=2)

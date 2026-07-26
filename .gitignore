@@ -43,3 +43,4 @@ third_party/cache/
 .env.*
 !.env.example
 tests/fixtures/**/.git/
+third_party/sbom.json

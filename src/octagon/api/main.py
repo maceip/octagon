@@ -11,6 +11,7 @@ from octagon import __version__
 from octagon.adapters.aig.client import AigAdapter, AigDisabledError
 from octagon.adapters.guardrails.runtime import GuardrailsAdapter, GuardrailsUnavailable
 from octagon.adapters.ocr.client import OcrAdapter, OcrNotFoundError
+from octagon.adapters.ocr.offline import load_fixture_findings
 from octagon.api.auth import require_api_key
 from octagon.core.redact import redact_obj
 from octagon.core.sarif import findings_to_sarif
@@ -26,8 +27,9 @@ app = FastAPI(
 
 
 class DetectCodeRequest(BaseModel):
-    path: str = Field(..., examples=["/workspace"])
+    path: str = Field(default=".", examples=["/workspace"])
     sarif: bool = False
+    offline_fixture: bool = False
 
 
 class DefendRequest(BaseModel):
@@ -38,12 +40,15 @@ class DefendRequest(BaseModel):
 class AigTaskRequest(BaseModel):
     type: str = Field(..., examples=["mcp_scan", "ai_infra_scan", "agent_scan", "model_redteam_report"])
     content: dict[str, Any] = Field(default_factory=dict)
+    wait: bool = False
+    timeout: int = 1800
 
 
 class GymRunRequest(BaseModel):
     workout: str = "vulngym"
     detector: str = "ocr"
     limit: int = 3
+    dataset: str = "JailBench-Tiny"
 
 
 @app.get("/healthz")
@@ -76,9 +81,11 @@ def workouts(_: str = Depends(require_api_key)) -> list[dict[str, Any]]:
 
 @app.post("/v1/detect/code")
 def detect_code(body: DetectCodeRequest, _: str = Depends(require_api_key)) -> dict[str, Any]:
-    adapter = OcrAdapter()
     try:
-        findings = adapter.scan(body.path)
+        if body.offline_fixture:
+            findings = load_fixture_findings()
+        else:
+            findings = OcrAdapter().scan(body.path)
     except OcrNotFoundError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
@@ -111,21 +118,65 @@ def detect_aig(body: AigTaskRequest, _: str = Depends(require_api_key)) -> dict[
     adapter = AigAdapter()
     try:
         created = adapter.create_task(body.type, body.content)
+        if not body.wait:
+            return redact_obj(created)
+        session_id = (
+            (created.get("data") or {}).get("session_id")
+            or created.get("session_id")
+            or created.get("id")
+        )
+        if not session_id:
+            raise HTTPException(status_code=502, detail="AIG response missing session_id")
+        finished = adapter.wait_task(str(session_id), timeout=body.timeout)
+        findings = adapter.normalize_results(body.type, finished)
+        return {
+            "session_id": session_id,
+            "count": len(findings),
+            "findings": [f.model_dump(mode="json") for f in findings],
+            "raw": redact_obj(finished),
+        }
     except AigDisabledError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
-    return redact_obj(created)
 
 
 @app.post("/v1/gym/run")
 def gym_run(body: GymRunRequest, _: str = Depends(require_api_key)) -> dict[str, Any]:
-    if body.workout not in {"vulngym", "hunter-eval"}:
-        raise HTTPException(status_code=400, detail=f"Unsupported workout: {body.workout}")
-    try:
-        return GymRunner().run_vulngym(detector=body.detector, limit=body.limit)
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    if body.workout in {"vulngym", "hunter-eval"}:
+        try:
+            return GymRunner().run_vulngym(detector=body.detector, limit=body.limit)
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+    if body.workout == "jailbreak":
+        settings = get_settings()
+        if not settings.enable_aig:
+            raise HTTPException(
+                status_code=503,
+                detail="Jailbreak eval requires OCTAGON_ENABLE_AIG=1",
+            )
+        adapter = AigAdapter(settings)
+        try:
+            created = adapter.create_task(
+                "model_redteam_report",
+                {"dataset": {"dataFile": [body.dataset]}, "model": {}},
+            )
+            session_id = (created.get("data") or {}).get("session_id") or created.get("session_id")
+            if not session_id:
+                return redact_obj(created)
+            finished = adapter.wait_task(str(session_id))
+            findings = adapter.normalize_results("model_redteam_report", finished)
+            return {
+                "workout": "jailbreak",
+                "session_id": session_id,
+                "count": len(findings),
+                "findings": [f.model_dump(mode="json") for f in findings],
+            }
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+    raise HTTPException(status_code=400, detail=f"Unsupported workout: {body.workout}")
 
 
 def create_app() -> FastAPI:

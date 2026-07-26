@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from octagon.adapters.ocr.client import OcrAdapter
+from octagon.adapters.ocr.offline import load_fixture_findings
 from octagon.adapters.vulngym.dataset import ATTRIBUTION, VulnGymDataset
 from octagon.adapters.vulngym.evaluate import evaluate_findings
 from octagon.core.schema import Finding
@@ -33,9 +34,9 @@ class GymRunner:
             raise FileNotFoundError(
                 f"VulnGym data missing at {self.dataset.entries_path}. Run scripts/fetch-vulngym.sh"
             )
-        if detector != "ocr":
+        if detector not in {"ocr", "fixture"}:
             raise ValueError(f"Unsupported detector: {detector}")
-        if not self.ocr.available():
+        if detector == "ocr" and not self.ocr.available():
             raise RuntimeError("OCR binary not available for VulnGym hunter eval")
 
         episodes = self.dataset.list_episodes(limit=limit)
@@ -49,8 +50,12 @@ class GymRunner:
             commit = episode["commit"]
             work = Path(tempfile.mkdtemp(prefix="octagon-vulngym-"))
             try:
-                self._checkout(repo_url, commit, work)
-                findings = self.ocr.scan(work, repo_url=repo_url, commit=commit)
+                if detector == "fixture":
+                    # Offline scoring path: no network checkout / LLM required.
+                    findings = load_fixture_findings(repo_url=repo_url, commit=commit)
+                else:
+                    self._checkout(repo_url, commit, work)
+                    findings = self.ocr.scan(work, repo_url=repo_url, commit=commit)
                 for finding in findings:
                     if finding.location:
                         finding.location.repo_url = repo_url
