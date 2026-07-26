@@ -1,0 +1,43 @@
+# Octagon laptop profile — control plane only by default.
+# AIG is opt-in via docker-compose.aig.yml overlay.
+#
+# Usage:
+#   docker compose -f deploy/docker-compose.laptop.yml up -d --build
+#   docker compose -f deploy/docker-compose.laptop.yml -f deploy/docker-compose.aig.yml up -d
+
+services:
+  octagon-api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: octagon-api
+    environment:
+      - OCTAGON_HOST=0.0.0.0
+      - OCTAGON_PORT=8787
+      - OCTAGON_API_KEYS=${OCTAGON_API_KEYS:-dev-local-key-change-me}
+      - OCTAGON_ENABLE_AIG=${OCTAGON_ENABLE_AIG:-0}
+      - AIG_BASE_URL=http://aig-webserver:8088
+      - OCTAGON_LLM_BASE_URL=${OCTAGON_LLM_BASE_URL:-https://api.openai.com/v1}
+      - OCTAGON_LLM_API_KEY=${OCTAGON_LLM_API_KEY:-}
+      - OCTAGON_LLM_MODEL=${OCTAGON_LLM_MODEL:-gpt-4o-mini}
+      - OCTAGON_POLICY_PACK=/app/configs/policy-packs/default
+    ports:
+      - "8787:8787"
+    volumes:
+      - octagon-data:/root/.octagon
+      - ../configs:/app/configs:ro
+    networks:
+      - octagon-net
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8787/healthz')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+networks:
+  octagon-net:
+    name: octagon-net
+
+volumes:
+  octagon-data:

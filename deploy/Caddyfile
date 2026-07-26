@@ -1,0 +1,13 @@
+{
+  # Replace with your domain / TLS automation settings.
+  auto_https disable_redirects
+}
+
+:443 {
+  tls internal
+  reverse_proxy octagon-api:8787
+}
+
+:80 {
+  reverse_proxy octagon-api:8787
+}

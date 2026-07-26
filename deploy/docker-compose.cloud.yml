@@ -1,0 +1,103 @@
+# Hardened cloud/baremetal profile.
+# Only Octagon API is published. AIG stays on the internal network (no host ports).
+
+services:
+  octagon-api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: octagon-api
+    environment:
+      - OCTAGON_HOST=0.0.0.0
+      - OCTAGON_PORT=8787
+      - OCTAGON_API_KEYS=${OCTAGON_API_KEYS:?set OCTAGON_API_KEYS}
+      - OCTAGON_ENABLE_AIG=${OCTAGON_ENABLE_AIG:-0}
+      - AIG_BASE_URL=http://aig-webserver:8088
+      - OCTAGON_LLM_BASE_URL=${OCTAGON_LLM_BASE_URL:-}
+      - OCTAGON_LLM_API_KEY=${OCTAGON_LLM_API_KEY:-}
+      - OCTAGON_LLM_MODEL=${OCTAGON_LLM_MODEL:-gpt-4o-mini}
+      - OCTAGON_POLICY_PACK=/app/configs/policy-packs/default
+      - OCTAGON_STRICT_RAILS=true
+    ports:
+      - "8787:8787"
+    volumes:
+      - octagon-data:/root/.octagon
+      - ../configs:/app/configs:ro
+    networks:
+      - octagon-net
+    restart: always
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8787/healthz')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  aig-webserver:
+    image: zhuquelab/aig-server:latest
+    container_name: octagon-aig-webserver
+    environment:
+      - APP_ENV=production
+      - UPLOAD_DIR=/app/uploads
+      - DB_PATH=/app/db/tasks.db
+    # Intentionally NO ports: section — internal only.
+    volumes:
+      - aig-db:/app/db
+      - aig-logs:/app/logs
+      - aig-uploads:/app/uploads
+    networks:
+      - octagon-net
+    restart: always
+    profiles: ["aig"]
+    healthcheck:
+      test: ["CMD", "curl", "http://localhost:8088/"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+
+  aig-agent:
+    image: zhuquelab/aig-agent:latest
+    container_name: octagon-aig-agent
+    environment:
+      - AIG_SERVER=aig-webserver:8088
+    cap_add:
+      - SYS_ADMIN
+    security_opt:
+      - seccomp:unconfined
+    shm_size: "2gb"
+    networks:
+      - octagon-net
+    restart: always
+    profiles: ["aig"]
+    depends_on:
+      aig-webserver:
+        condition: service_healthy
+
+  caddy:
+    image: caddy:2.8-alpine
+    container_name: octagon-caddy
+    ports:
+      - "443:443"
+      - "80:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      - octagon-net
+    depends_on:
+      - octagon-api
+    restart: always
+    profiles: ["edge"]
+
+networks:
+  octagon-net:
+    name: octagon-net
+    driver: bridge
+
+volumes:
+  octagon-data:
+  aig-db:
+  aig-logs:
+  aig-uploads:
+  caddy-data:
+  caddy-config:

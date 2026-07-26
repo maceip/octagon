@@ -1,0 +1,34 @@
+Octagon
+Copyright 2026 Octagon Contributors
+
+This product includes software developed for the Octagon defensive gym.
+Licensed under the Apache License, Version 2.0.
+
+--------------------------------------------------------------------
+Third-party components (federated / used off-the-shelf)
+
+1) Open Code Review (alibaba/open-code-review)
+   Copyright Alibaba Group and contributors
+   License: Apache License 2.0
+   https://github.com/alibaba/open-code-review
+
+2) AI-Infra-Guard / A.I.G (Tencent/AI-Infra-Guard)
+   Copyright Tencent and contributors
+   License: Apache License 2.0
+   https://github.com/Tencent/AI-Infra-Guard
+
+3) NVIDIA NeMo Guardrails (NVIDIA-NeMo/Guardrails)
+   Copyright (c) 2023 NVIDIA CORPORATION & AFFILIATES
+   License: Apache License 2.0
+   https://github.com/NVIDIA-NeMo/Guardrails
+
+4) VulnGym (Tencent/VulnGym)
+   Copyright (C) 2026 Tencent. All rights reserved.
+   License: Creative Commons Attribution 4.0 International (CC-BY-4.0)
+   https://github.com/Tencent/VulnGym
+
+   VulnGym data and evaluation materials require attribution under CC-BY-4.0.
+   Octagon uses VulnGym as a curriculum/scoring dataset and does not relicense it.
+   When gym reports include VulnGym-derived scores, attribute:
+   "VulnGym © 2026 Tencent, CC-BY-4.0 — https://github.com/Tencent/VulnGym"
+--------------------------------------------------------------------

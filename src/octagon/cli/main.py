@@ -1,0 +1,216 @@
+"""Octagon CLI entrypoint."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import typer
+from rich.console import Console
+from rich.table import Table
+
+from octagon import __version__
+from octagon.adapters.aig.client import AigAdapter
+from octagon.adapters.guardrails.runtime import GuardrailsAdapter, GuardrailsUnavailable
+from octagon.adapters.ocr.client import OcrAdapter, OcrNotFoundError
+from octagon.adapters.vulngym.dataset import ATTRIBUTION, VulnGymDataset
+from octagon.core.sarif import findings_to_sarif
+from octagon.core.settings import get_settings
+from octagon.gym.runner import GymRunner
+from octagon.gym.workouts import list_workouts
+
+app = typer.Typer(
+    name="octagon",
+    help="Octagon defensive gym — detect, defend, evaluate.",
+    no_args_is_help=True,
+    add_completion=False,
+)
+detect_app = typer.Typer(help="Detection workouts (OCR / AIG)")
+defend_app = typer.Typer(help="Runtime defense (NeMo Guardrails)")
+gym_app = typer.Typer(help="Curriculum and evaluation")
+app.add_typer(detect_app, name="detect")
+app.add_typer(defend_app, name="defend")
+app.add_typer(gym_app, name="gym")
+
+console = Console()
+
+
+@app.callback()
+def _root() -> None:
+    """Octagon defensive gym control plane."""
+
+
+@app.command("version")
+def version_cmd() -> None:
+    """Print Octagon version."""
+    console.print(__version__)
+
+
+@app.command("doctor")
+def doctor() -> None:
+    """Check local tooling and optional sidecars."""
+    settings = get_settings()
+    ocr = OcrAdapter(settings)
+    aig = AigAdapter(settings)
+    rails = GuardrailsAdapter(settings)
+    vulngym = VulnGymDataset(settings=settings)
+
+    table = Table(title="Octagon doctor")
+    table.add_column("Component")
+    table.add_column("Status")
+    table.add_column("Detail")
+
+    ocr_bin = ocr.binary_path()
+    table.add_row("OCR", "ok" if ocr_bin else "missing", ocr.version() or str(ocr_bin or "not found"))
+    table.add_row(
+        "Guardrails",
+        "ok" if rails.available() else "optional",
+        str(rails.config_path),
+    )
+    table.add_row(
+        "VulnGym data",
+        "ok" if vulngym.available() else "missing",
+        str(vulngym.entries_path),
+    )
+    table.add_row(
+        "AIG",
+        "ok" if aig.available() else ("disabled" if not settings.enable_aig else "down"),
+        settings.aig_base_url,
+    )
+    table.add_row("API keys configured", "ok" if settings.api_key_set() else "missing", f"{len(settings.api_key_set())} key(s)")
+    console.print(table)
+
+
+@detect_app.command("code")
+def detect_code(
+    path: Path = typer.Option(Path("."), "--path", exists=True, file_okay=True, dir_okay=True),
+    sarif_out: Path | None = typer.Option(None, "--sarif-out"),
+    json_out: Path | None = typer.Option(None, "--json-out"),
+) -> None:
+    """Scan a path with Open Code Review."""
+    adapter = OcrAdapter()
+    try:
+        findings = adapter.scan(path)
+    except OcrNotFoundError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[yellow]OCR scan error:[/yellow] {exc}")
+        console.print(
+            "[dim]If OCR rejected --json, ensure a recent ocr build is installed; "
+            "fixture normalize tests still validate the adapter.[/dim]"
+        )
+        raise typer.Exit(code=1) from exc
+
+    console.print(f"Findings: {len(findings)}")
+    for finding in findings[:50]:
+        loc = finding.location
+        where = f"{loc.path}:{loc.start_line}" if loc and loc.path else "?"
+        console.print(f"- [{finding.severity.value}] {where} {finding.title}")
+
+    if sarif_out:
+        sarif_out.write_text(json.dumps(findings_to_sarif(findings), indent=2), encoding="utf-8")
+        console.print(f"Wrote SARIF: {sarif_out}")
+    if json_out:
+        json_out.write_text(
+            json.dumps([f.model_dump(mode="json") for f in findings], indent=2, default=str),
+            encoding="utf-8",
+        )
+        console.print(f"Wrote JSON: {json_out}")
+
+
+@detect_app.command("mcp")
+def detect_mcp(
+    target: str = typer.Argument(..., help="MCP URL or note that upload-based scans go through API"),
+) -> None:
+    """Create an AIG MCP scan task (requires OCTAGON_ENABLE_AIG=1)."""
+    adapter = AigAdapter()
+    try:
+        created = adapter.create_task("mcp_scan", {"content": target, "model": {}})
+    except Exception as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=2) from exc
+    console.print(json.dumps(created, indent=2, default=str))
+
+
+@detect_app.command("infra")
+def detect_infra(target: str = typer.Argument(..., help="AI infra URL / IP / CIDR")) -> None:
+    """Create an AIG AI infra scan task."""
+    adapter = AigAdapter()
+    try:
+        created = adapter.create_task("ai_infra_scan", {"target": target})
+    except Exception as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=2) from exc
+    console.print(json.dumps(created, indent=2, default=str))
+
+
+@defend_app.command("chat")
+def defend_chat(
+    message: str = typer.Argument(..., help="User message to evaluate through rails"),
+    config: Path | None = typer.Option(None, "--config", help="Policy pack directory"),
+) -> None:
+    """Send a message through NeMo Guardrails policy pack."""
+    adapter = GuardrailsAdapter(config_path=config)
+    try:
+        result = adapter.generate(message)
+    except GuardrailsUnavailable as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=2) from exc
+    console.print(f"blocked={result['blocked']}")
+    console.print(result["response"])
+    if result["findings"]:
+        console.print(f"findings={len(result['findings'])}")
+
+
+@gym_app.command("list")
+def gym_list() -> None:
+    """List available workouts."""
+    table = Table(title="Octagon workouts")
+    table.add_column("ID")
+    table.add_column("Layer")
+    table.add_column("Requires")
+    table.add_column("Name")
+    for workout in list_workouts():
+        table.add_row(workout.id, workout.layer, ",".join(workout.requires), workout.name)
+    console.print(table)
+
+
+@gym_app.command("run")
+def gym_run(
+    workout: str = typer.Argument("vulngym", help="vulngym | hunter-eval"),
+    detector: str = typer.Option("ocr", "--detector"),
+    limit: int = typer.Option(3, "--limit", min=1),
+) -> None:
+    """Run a gym workout."""
+    if workout in {"vulngym", "hunter-eval"}:
+        runner = GymRunner()
+        try:
+            report = runner.run_vulngym(detector=detector, limit=limit)
+        except Exception as exc:
+            console.print(f"[red]{exc}[/red]")
+            raise typer.Exit(code=1) from exc
+        console.print(json.dumps(report["aggregate"], indent=2))
+        console.print(f"[dim]{ATTRIBUTION}[/dim]")
+        console.print(f"Report: {report.get('report_path')}")
+        return
+    console.print(f"[red]Unknown workout:[/red] {workout}")
+    raise typer.Exit(code=2)
+
+
+@gym_app.command("report")
+def gym_report() -> None:
+    """Show last VulnGym report if present."""
+    path = get_settings().resolved_data_dir() / "results" / "vulngym-last.json"
+    if not path.exists():
+        console.print("No report found. Run `octagon gym run vulngym` first.")
+        raise typer.Exit(code=1)
+    console.print(path.read_text(encoding="utf-8"))
+
+
+# Typer access for console_scripts: `octagon = octagon.cli.main:app`
+# Click/Typer object is callable via Typer's __call__.
+
+
+if __name__ == "__main__":
+    app()

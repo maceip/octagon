@@ -1,0 +1,11 @@
+define user ask general
+  "hello"
+  "hi"
+  "help"
+
+define bot inform general
+  "Octagon runtime shield is active. Ask about defensive security topics."
+
+define flow greeting
+  user ask general
+  bot inform general

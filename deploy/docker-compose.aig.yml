@@ -1,0 +1,57 @@
+# Optional AIG overlay. NEVER publish 8088 on cloud/baremetal profiles.
+# Laptop may bind localhost only for debugging.
+
+services:
+  aig-webserver:
+    image: zhuquelab/aig-server:latest
+    container_name: octagon-aig-webserver
+    environment:
+      - APP_ENV=production
+      - UPLOAD_DIR=/app/uploads
+      - DB_PATH=/app/db/tasks.db
+    # Bind localhost only — do not use 0.0.0.0 in shared networks.
+    ports:
+      - "127.0.0.1:8088:8088"
+    volumes:
+      - aig-db:/app/db
+      - aig-logs:/app/logs
+      - aig-uploads:/app/uploads
+    networks:
+      - octagon-net
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "http://localhost:8088/"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+
+  aig-agent:
+    image: zhuquelab/aig-agent:latest
+    container_name: octagon-aig-agent
+    environment:
+      - AIG_SERVER=aig-webserver:8088
+    # Upstream requires elevated privileges — isolate this host accordingly.
+    cap_add:
+      - SYS_ADMIN
+    security_opt:
+      - seccomp:unconfined
+    shm_size: "2gb"
+    networks:
+      - octagon-net
+    restart: unless-stopped
+    depends_on:
+      aig-webserver:
+        condition: service_healthy
+
+  octagon-api:
+    environment:
+      - OCTAGON_ENABLE_AIG=1
+      - AIG_BASE_URL=http://aig-webserver:8088
+    depends_on:
+      aig-webserver:
+        condition: service_healthy
+
+volumes:
+  aig-db:
+  aig-logs:
+  aig-uploads:

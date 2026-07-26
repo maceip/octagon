@@ -1,0 +1,44 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+.venv/
+venv/
+.env
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.cover
+
+# Octagon local state
+.octagon/
+~/.octagon/
+
+# IDE / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Deploy runtime mounts
+deploy/db/
+deploy/logs/
+deploy/uploads/
+db/
+logs/
+uploads/
+
+# Upstream caches
+third_party/cache/
+*.jsonl.cache
+
+# Secrets
+*.pem
+.env.*
+!.env.example
