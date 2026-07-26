@@ -1,0 +1,25 @@
+[project]
+name = "octagon-api"
+version = "0.1.0"
+description = "Octagon FastAPI control-plane service"
+license = "Apache-2.0"
+requires-python = ">=3.10,<3.14"
+dependencies = [
+  "octagon-core",
+  "fastapi>=0.115.0",
+  "uvicorn[standard]>=0.30.0",
+  "httpx>=0.27.0",
+]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/octagon_api"]
+
+[tool.hatch.build.targets.wheel.sources]
+"src" = ""
+
+[tool.uv.sources]
+octagon-core = { workspace = true }

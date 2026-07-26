@@ -31,4 +31,9 @@ Third-party components (federated / used off-the-shelf)
    Octagon uses VulnGym as a curriculum/scoring dataset and does not relicense it.
    When gym reports include VulnGym-derived scores, attribute:
    "VulnGym © 2026 Tencent, CC-BY-4.0 — https://github.com/Tencent/VulnGym"
+
+5) Syft (anchore/syft)
+   Copyright Anchore, Inc. and contributors
+   License: Apache License 2.0
+   https://github.com/anchore/syft
 --------------------------------------------------------------------

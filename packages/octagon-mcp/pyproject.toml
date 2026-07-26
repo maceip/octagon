@@ -1,0 +1,22 @@
+[project]
+name = "octagon-mcp"
+version = "0.1.0"
+description = "Octagon MCP tool server"
+license = "Apache-2.0"
+requires-python = ">=3.10,<3.14"
+dependencies = [
+  "octagon-core",
+]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/octagon_mcp"]
+
+[tool.hatch.build.targets.wheel.sources]
+"src" = ""
+
+[tool.uv.sources]
+octagon-core = { workspace = true }

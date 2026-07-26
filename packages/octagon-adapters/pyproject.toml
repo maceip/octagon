@@ -1,0 +1,24 @@
+[project]
+name = "octagon-adapters"
+version = "0.1.0"
+description = "Octagon adapters for OCR, AIG, NeMo Guardrails, and VulnGym"
+license = "Apache-2.0"
+requires-python = ">=3.10,<3.14"
+dependencies = [
+  "octagon-core",
+  "httpx>=0.27.0",
+  "pyyaml>=6.0",
+]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/octagon_adapters"]
+
+[tool.hatch.build.targets.wheel.sources]
+"src" = ""
+
+[tool.uv.sources]
+octagon-core = { workspace = true }
