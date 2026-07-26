@@ -267,6 +267,34 @@ def gym_report() -> None:
     console.print(path.read_text(encoding="utf-8"))
 
 
+@app.command("mcp")
+def mcp_serve() -> None:
+    """Run the Octagon MCP JSON-RPC tool server on stdio."""
+    from octagon.mcp.server import main as mcp_main
+
+    mcp_main()
+
+
+@defend_app.command("serve")
+def defend_serve(
+    config: Path | None = typer.Option(None, "--config", help="Policy pack directory"),
+    port: int = typer.Option(8000, "--port"),
+) -> None:
+    """Optional NeMo Guardrails HTTP server mode (requires octagon[defend])."""
+    import shutil
+    import subprocess
+
+    if shutil.which("nemoguardrails") is None:
+        console.print(
+            "[red]nemoguardrails CLI not found. Install with `pip install 'octagon[defend]'`.[/red]"
+        )
+        raise typer.Exit(code=2)
+    pack = str(config or get_settings().resolved_policy_pack())
+    cmd = ["nemoguardrails", "server", "--config", pack, "--port", str(port)]
+    console.print(f"Starting Guardrails server: {' '.join(cmd)}")
+    raise typer.Exit(code=subprocess.call(cmd))
+
+
 # Typer access for console_scripts: `octagon = octagon.cli.main:app`
 # Click/Typer object is callable via Typer's __call__.
 

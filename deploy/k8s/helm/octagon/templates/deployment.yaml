@@ -1,0 +1,42 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: octagon-api
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      app: octagon-api
+  template:
+    metadata:
+      labels:
+        app: octagon-api
+    spec:
+      containers:
+        - name: octagon-api
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - containerPort: 8787
+          env:
+            - name: OCTAGON_HOST
+              value: "0.0.0.0"
+            - name: OCTAGON_PORT
+              value: "8787"
+            - name: OCTAGON_ENABLE_AIG
+              value: {{ .Values.env.OCTAGON_ENABLE_AIG | quote }}
+            - name: OCTAGON_STRICT_RAILS
+              value: {{ .Values.env.OCTAGON_STRICT_RAILS | quote }}
+            - name: AIG_BASE_URL
+              value: {{ .Values.env.AIG_BASE_URL | quote }}
+            - name: OCTAGON_API_KEYS
+              valueFrom:
+                secretKeyRef:
+                  name: octagon-secrets
+                  key: api_keys
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8787
+            initialDelaySeconds: 5
+            periodSeconds: 10

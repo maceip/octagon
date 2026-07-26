@@ -1,0 +1,28 @@
+replicaCount: 1
+
+image:
+  repository: octagon
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+  port: 8787
+
+ingress:
+  enabled: true
+  className: ""
+  hosts:
+    - host: octagon.local
+      paths:
+        - path: /
+          pathType: Prefix
+
+env:
+  OCTAGON_ENABLE_AIG: "0"
+  OCTAGON_STRICT_RAILS: "true"
+  AIG_BASE_URL: http://aig-webserver:8088
+
+# AIG remains ClusterIP-only; never enable an Ingress for it.
+aig:
+  enabled: false
